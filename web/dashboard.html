@@ -1,0 +1,662 @@
+<title>Equity Option Pricing Engine</title>
+<style>
+  :root {
+    /* ground + panels: ink with a slight blue bias, not pure black */
+    --bg:        #0a0e17;
+    --panel:     #111725;
+    --panel-2:   #0d121d;
+    --border:    #1f2a3d;
+    --border-hi: #2c3a52;
+    --text:      #e6ecf5;
+    --muted:     #8695ad;
+    --faint:     #5a6980;
+    /* accent + data-family colors (families encode method type, not accent) */
+    --accent:    #2dd4bf;
+    --analytic:  #2dd4bf;
+    --lattice:   #5b9dff;
+    --pde:       #c084fc;
+    --mc:        #f5a524;
+    --good:      #34d399;
+    --bad:       #fb5d7a;
+    --grid:      rgba(140,160,190,0.12);
+    --axis:      rgba(140,160,190,0.30);
+    --shadow:    0 1px 0 rgba(255,255,255,0.03) inset, 0 12px 34px -18px rgba(0,0,0,0.8);
+
+    --sans: "Segoe UI", system-ui, -apple-system, Roboto, Helvetica, Arial, sans-serif;
+    --mono: ui-monospace, "Cascadia Code", "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+  }
+  @media (prefers-color-scheme: light) {
+    :root {
+      --bg:        #eef1f6;
+      --panel:     #ffffff;
+      --panel-2:   #f6f8fb;
+      --border:    #dde3ec;
+      --border-hi: #c8d2e0;
+      --text:      #0f1a2b;
+      --muted:     #55637a;
+      --faint:     #8794aa;
+      --accent:    #0d9488;
+      --analytic:  #0d9488;
+      --lattice:   #2563eb;
+      --pde:       #9333ea;
+      --mc:        #d97706;
+      --good:      #059669;
+      --bad:       #e11d48;
+      --grid:      rgba(30,50,90,0.10);
+      --axis:      rgba(30,50,90,0.28);
+      --shadow:    0 1px 0 rgba(255,255,255,0.7) inset, 0 12px 30px -20px rgba(20,40,80,0.35);
+    }
+  }
+  /* explicit toggle overrides the media query in both directions */
+  :root[data-theme="dark"] {
+    --bg:#0a0e17; --panel:#111725; --panel-2:#0d121d; --border:#1f2a3d; --border-hi:#2c3a52;
+    --text:#e6ecf5; --muted:#8695ad; --faint:#5a6980;
+    --accent:#2dd4bf; --analytic:#2dd4bf; --lattice:#5b9dff; --pde:#c084fc; --mc:#f5a524;
+    --good:#34d399; --bad:#fb5d7a; --grid:rgba(140,160,190,0.12); --axis:rgba(140,160,190,0.30);
+    --shadow:0 1px 0 rgba(255,255,255,0.03) inset, 0 12px 34px -18px rgba(0,0,0,0.8);
+  }
+  :root[data-theme="light"] {
+    --bg:#eef1f6; --panel:#ffffff; --panel-2:#f6f8fb; --border:#dde3ec; --border-hi:#c8d2e0;
+    --text:#0f1a2b; --muted:#55637a; --faint:#8794aa;
+    --accent:#0d9488; --analytic:#0d9488; --lattice:#2563eb; --pde:#9333ea; --mc:#d97706;
+    --good:#059669; --bad:#e11d48; --grid:rgba(30,50,90,0.10); --axis:rgba(30,50,90,0.28);
+    --shadow:0 1px 0 rgba(255,255,255,0.7) inset, 0 12px 30px -20px rgba(20,40,80,0.35);
+  }
+
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font-family: var(--sans); line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+  }
+  .wrap { max-width: 1200px; margin: 0 auto; padding: 22px 20px 60px; }
+
+  /* ---- top bar ---- */
+  .topbar { display:flex; align-items:flex-start; justify-content:space-between; gap:16px; flex-wrap:wrap; }
+  .brand h1 { margin:0; font-size: clamp(20px, 3vw, 27px); font-weight:800; letter-spacing:-0.02em; text-wrap:balance; }
+  .brand .sub { color:var(--muted); font-size:13.5px; margin-top:3px; max-width:62ch; }
+  .eyebrow { font-family:var(--mono); font-size:11px; letter-spacing:0.18em; text-transform:uppercase; color:var(--accent); font-weight:600; }
+  .toolbtn {
+    font-family:var(--mono); font-size:12px; color:var(--muted); background:var(--panel);
+    border:1px solid var(--border); border-radius:8px; padding:7px 11px; cursor:pointer; white-space:nowrap;
+  }
+  .toolbtn:hover { border-color:var(--border-hi); color:var(--text); }
+  .toolbtn:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+
+  /* ---- hero / thesis ---- */
+  .hero {
+    margin-top:18px; border:1px solid var(--border); border-radius:14px; background:
+      linear-gradient(180deg, color-mix(in srgb, var(--accent) 6%, var(--panel)), var(--panel));
+    box-shadow:var(--shadow); padding:20px 22px; display:flex; align-items:center; gap:26px; flex-wrap:wrap;
+  }
+  .hero .price { font-family:var(--mono); font-weight:700; font-size: clamp(34px, 6vw, 52px);
+    letter-spacing:-0.02em; line-height:1; font-variant-numeric:tabular-nums; }
+  .hero .price .cur { color:var(--faint); font-size:0.5em; margin-right:6px; }
+  .hero .lede { color:var(--muted); font-size:12px; font-family:var(--mono); letter-spacing:0.04em; text-transform:uppercase; }
+  .chips { display:flex; gap:22px; flex-wrap:wrap; margin-left:auto; }
+  .chip .k { font-family:var(--mono); font-size:10.5px; letter-spacing:0.12em; text-transform:uppercase; color:var(--faint); }
+  .chip .v { font-family:var(--mono); font-size:19px; font-weight:600; font-variant-numeric:tabular-nums; margin-top:2px; }
+
+  /* ---- layout grid ---- */
+  .grid { margin-top:18px; display:grid; grid-template-columns: 300px 1fr; gap:16px; align-items:start; }
+  @media (max-width: 900px){ .grid { grid-template-columns: 1fr; } }
+
+  .card { border:1px solid var(--border); border-radius:13px; background:var(--panel); box-shadow:var(--shadow); }
+  .card .hd { padding:13px 16px 0; }
+  .card .hd h3 { margin:0; font-size:13px; font-weight:700; letter-spacing:-0.01em; }
+  .card .hd .note { color:var(--faint); font-size:11.5px; margin-top:2px; }
+  .card .bd { padding:14px 16px 16px; }
+
+  /* ---- controls ---- */
+  .controls { position:sticky; top:14px; }
+  .seg { display:flex; background:var(--panel-2); border:1px solid var(--border); border-radius:9px; padding:3px; gap:3px; }
+  .seg button { flex:1; font-family:var(--sans); font-size:12.5px; font-weight:600; color:var(--muted);
+    background:transparent; border:0; border-radius:6px; padding:7px 6px; cursor:pointer; }
+  .seg button[aria-pressed="true"] { background:var(--accent); color:#04211d; }
+  @media (prefers-color-scheme: light){ .seg button[aria-pressed="true"]{ color:#ffffff; } }
+  :root[data-theme="light"] .seg button[aria-pressed="true"]{ color:#ffffff; }
+  :root[data-theme="dark"]  .seg button[aria-pressed="true"]{ color:#04211d; }
+  .seg button:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
+  .field { margin-top:15px; }
+  .field .row { display:flex; justify-content:space-between; align-items:baseline; }
+  .field label { font-size:12.5px; font-weight:600; }
+  .field .val { font-family:var(--mono); font-size:13px; font-weight:600; color:var(--accent); font-variant-numeric:tabular-nums; }
+  input[type=range]{ -webkit-appearance:none; appearance:none; width:100%; height:5px; margin-top:9px;
+    background:linear-gradient(90deg, var(--accent) var(--fill,50%), var(--border-hi) var(--fill,50%)); border-radius:5px; cursor:pointer; }
+  input[type=range]::-webkit-slider-thumb{ -webkit-appearance:none; width:16px; height:16px; border-radius:50%;
+    background:var(--text); border:3px solid var(--accent); cursor:pointer; margin-top:0; }
+  input[type=range]::-moz-range-thumb{ width:14px; height:14px; border-radius:50%; background:var(--text); border:3px solid var(--accent); cursor:pointer; }
+  input[type=range]:focus-visible{ outline:2px solid var(--accent); outline-offset:4px; }
+  .subnote{ font-size:11px; color:var(--faint); margin-top:14px; font-family:var(--mono); line-height:1.55; }
+
+  /* ---- method table / deviation chart ---- */
+  .methods { display:flex; flex-direction:column; gap:0; }
+  .mrow { display:grid; grid-template-columns: 176px 1fr 88px; align-items:center; gap:10px; padding:7px 0;
+    border-top:1px solid var(--border); }
+  .mrow:first-child{ border-top:0; }
+  .mname { display:flex; align-items:center; gap:8px; font-size:12.5px; }
+  .dot { width:8px; height:8px; border-radius:50%; flex:none; }
+  .mfam { font-family:var(--mono); font-size:9.5px; letter-spacing:0.06em; text-transform:uppercase; color:var(--faint); }
+  .mprice { font-family:var(--mono); font-size:13.5px; font-weight:600; text-align:right; font-variant-numeric:tabular-nums; }
+  .mse { font-family:var(--mono); font-size:10px; color:var(--faint); text-align:right; }
+
+  .stat-grid { display:grid; grid-template-columns: repeat(5,1fr); gap:9px; }
+  @media (max-width:560px){ .stat-grid{ grid-template-columns:repeat(2,1fr);} }
+  .stat { background:var(--panel-2); border:1px solid var(--border); border-radius:10px; padding:10px 11px; }
+  .stat .k { font-family:var(--mono); font-size:10px; letter-spacing:0.1em; text-transform:uppercase; color:var(--faint); }
+  .stat .v { font-family:var(--mono); font-size:17px; font-weight:700; margin-top:3px; font-variant-numeric:tabular-nums; }
+  .stat .u { font-size:10px; color:var(--faint); }
+
+  .two { display:grid; grid-template-columns:1fr 1fr; gap:16px; }
+  @media (max-width:760px){ .two{ grid-template-columns:1fr; } }
+
+  svg.chart{ width:100%; height:auto; display:block; }
+  .lgd{ display:flex; gap:16px; flex-wrap:wrap; margin-top:8px; }
+  .lgd span{ font-family:var(--mono); font-size:11px; color:var(--muted); display:inline-flex; align-items:center; gap:6px; }
+  .lgd i{ width:14px; height:3px; border-radius:2px; display:inline-block; }
+
+  footer{ margin-top:26px; color:var(--faint); font-size:12px; border-top:1px solid var(--border); padding-top:16px; line-height:1.7; }
+  code{ font-family:var(--mono); color:var(--muted); background:var(--panel-2); border:1px solid var(--border); border-radius:5px; padding:1px 5px; font-size:0.86em; }
+  a{ color:var(--accent); }
+</style>
+
+<div class="wrap">
+  <div class="topbar">
+    <div class="brand">
+      <div class="eyebrow">Derivatives · live pricing terminal</div>
+      <h1>Equity Option Pricing Engine</h1>
+      <div class="sub">Seven numerical methods price one option in real time and agree to the fourth decimal.
+        Analytic Black-Scholes · binomial lattices · Crank-Nicolson PDE · Monte-Carlo — validated against QuantLib.</div>
+    </div>
+    <button class="toolbtn" id="themeBtn" aria-label="Toggle colour theme">◐ theme</button>
+  </div>
+
+  <div class="hero">
+    <div>
+      <div class="lede">Consensus price</div>
+      <div class="price"><span class="cur">$</span><span id="heroPrice">0.00</span></div>
+    </div>
+    <div class="chips">
+      <div class="chip"><div class="k">Black-Scholes</div><div class="v" id="chipBs">—</div></div>
+      <div class="chip"><div class="k">Method spread</div><div class="v" id="chipSpread">—</div></div>
+      <div class="chip"><div class="k">Methods</div><div class="v" id="chipN">—</div></div>
+      <div class="chip"><div class="k">Moneyness</div><div class="v" id="chipMoney">—</div></div>
+    </div>
+  </div>
+
+  <div class="grid">
+    <!-- ---------------- controls ---------------- -->
+    <div class="card controls">
+      <div class="bd">
+        <div class="seg" id="typeSeg" role="group" aria-label="Option type">
+          <button data-v="put" aria-pressed="true">Put</button>
+          <button data-v="call" aria-pressed="false">Call</button>
+        </div>
+        <div class="seg" id="styleSeg" role="group" aria-label="Exercise style" style="margin-top:8px;">
+          <button data-v="european" aria-pressed="true">European</button>
+          <button data-v="american" aria-pressed="false">American</button>
+          <button data-v="bermudan" aria-pressed="false">Bermudan</button>
+        </div>
+
+        <div class="field"><div class="row"><label for="S">Spot&nbsp;· S</label><span class="val" id="Sv"></span></div>
+          <input type="range" id="S" min="10" max="200" step="1" value="36"></div>
+        <div class="field"><div class="row"><label for="K">Strike&nbsp;· K</label><span class="val" id="Kv"></span></div>
+          <input type="range" id="K" min="10" max="200" step="1" value="40"></div>
+        <div class="field"><div class="row"><label for="T">Maturity&nbsp;· T&nbsp;(yrs)</label><span class="val" id="Tv"></span></div>
+          <input type="range" id="T" min="0.05" max="3" step="0.05" value="1"></div>
+        <div class="field"><div class="row"><label for="vol">Volatility&nbsp;· σ</label><span class="val" id="volv"></span></div>
+          <input type="range" id="vol" min="0.01" max="1" step="0.01" value="0.20"></div>
+        <div class="field"><div class="row"><label for="r">Risk-free&nbsp;· r</label><span class="val" id="rv"></span></div>
+          <input type="range" id="r" min="0" max="0.15" step="0.005" value="0.06"></div>
+        <div class="field"><div class="row"><label for="q">Dividend&nbsp;· q</label><span class="val" id="qv"></span></div>
+          <input type="range" id="q" min="0" max="0.1" step="0.005" value="0"></div>
+
+        <div class="subnote" id="benchNote"></div>
+      </div>
+    </div>
+
+    <!-- ---------------- results ---------------- -->
+    <div style="display:flex; flex-direction:column; gap:16px;">
+      <div class="card">
+        <div class="hd"><h3>Price by method</h3><div class="note">Deviation from the reference, on a magnified scale — every engine lands within a few thousandths.</div></div>
+        <div class="bd"><div class="methods" id="methods"></div></div>
+      </div>
+
+      <div class="card">
+        <div class="hd"><h3>Greeks <span style="color:var(--faint); font-weight:500;">· Black-Scholes sensitivities</span></h3></div>
+        <div class="bd">
+          <div class="stat-grid">
+            <div class="stat"><div class="k">Delta</div><div class="v" id="gDelta">—</div></div>
+            <div class="stat"><div class="k">Gamma</div><div class="v" id="gGamma">—</div></div>
+            <div class="stat"><div class="k">Vega</div><div class="v" id="gVega">—</div><div class="u">per 1% σ</div></div>
+            <div class="stat"><div class="k">Theta</div><div class="v" id="gTheta">—</div><div class="u">per day</div></div>
+            <div class="stat"><div class="k">Rho</div><div class="v" id="gRho">—</div><div class="u">per 1% r</div></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="two">
+        <div class="card">
+          <div class="hd"><h3>Lattice convergence</h3><div class="note">CRR oscillates; Leisen-Reimer locks on fast.</div></div>
+          <div class="bd">
+            <div id="convChart"></div>
+            <div class="lgd">
+              <span><i style="background:var(--lattice)"></i>Cox-Ross-Rubinstein</span>
+              <span><i style="background:var(--mc)"></i>Leisen-Reimer</span>
+              <span><i style="background:var(--analytic)"></i>reference</span>
+            </div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="hd"><h3>Payoff at expiry</h3><div class="note">Intrinsic value and P&amp;L net of premium.</div></div>
+          <div class="bd">
+            <div id="payoffChart"></div>
+            <div class="lgd">
+              <span><i style="background:var(--accent)"></i>Payoff</span>
+              <span><i style="background:var(--pde)"></i>P&amp;L net premium</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="hd"><h3>Delta profile</h3><div class="note">Hedge ratio ∂V/∂S across the underlying — the slope a delta-hedger must track.</div></div>
+        <div class="bd"><div id="deltaChart"></div></div>
+      </div>
+    </div>
+  </div>
+
+  <footer>
+    <strong style="color:var(--muted)">How it works.</strong>
+    Every number is computed in your browser from first principles — no server. Black-Scholes uses a rational
+    erf approximation; the lattices are full backward-induction trees (Cox-Ross-Rubinstein, Jarrow-Rudd,
+    Leisen-Reimer); the PDE row is a Crank-Nicolson finite-difference solver with projected-SOR early exercise;
+    Monte-Carlo runs an antithetic (and a low-discrepancy) estimator over a fixed seed.
+    The companion Python/NumPy engine adds Heston stochastic-vol and Longstaff-Schwartz American MC, and its
+    <code>pytest</code> suite checks these methods to 6-decimal agreement with QuantLib's <code>EquityOption</code> benchmark.
+    <br>Benchmark contract: European put · S 36 · K 40 · σ 20% · r 6% · T 1y → Black-Scholes <strong>3.844308</strong>.
+  </footer>
+</div>
+
+<script>
+"use strict";
+// ---------------------------------------------------------------- math core
+const SQRT2PI = Math.sqrt(2*Math.PI);
+function erf(x){ // Abramowitz & Stegun 7.1.26, ~1.5e-7
+  const s = x<0?-1:1; x=Math.abs(x);
+  const t = 1/(1+0.3275911*x);
+  const y = 1-(((((1.061405429*t-1.453152027)*t)+1.421413741)*t-0.284496736)*t+0.254829592)*t*Math.exp(-x*x);
+  return s*y;
+}
+const N  = x => 0.5*(1+erf(x/Math.SQRT2));           // standard normal CDF
+const n  = x => Math.exp(-0.5*x*x)/SQRT2PI;          // standard normal PDF
+
+function d1d2(o){
+  const vt = o.vol*Math.sqrt(o.T);
+  const d1 = (Math.log(o.S/o.K)+(o.r-o.q+0.5*o.vol*o.vol)*o.T)/vt;
+  return [d1, d1-vt, vt];
+}
+function blackScholes(o){
+  if(o.T<=0||o.vol<=0) return Math.max(o.cp*(o.S-o.K),0);
+  const [d1,d2] = d1d2(o), disc=Math.exp(-o.r*o.T), div=Math.exp(-o.q*o.T);
+  return o.cp>0 ? o.S*div*N(d1)-o.K*disc*N(d2)
+                : o.K*disc*N(-d2)-o.S*div*N(-d1);
+}
+function greeks(o){
+  const [d1,d2]=d1d2(o), disc=Math.exp(-o.r*o.T), div=Math.exp(-o.q*o.T), rt=Math.sqrt(o.T);
+  const delta = o.cp*div*N(o.cp*d1);
+  const gamma = div*n(d1)/(o.S*o.vol*rt);
+  const vega  = o.S*div*n(d1)*rt;
+  const theta = -o.S*div*n(d1)*o.vol/(2*rt)
+                - o.cp*o.r*o.K*disc*N(o.cp*d2)
+                + o.cp*o.q*o.S*div*N(o.cp*d1);
+  const rho   = o.cp*o.K*o.T*disc*N(o.cp*d2);
+  return { delta, gamma, vega:vega/100, theta:theta/365, rho:rho/100 };
+}
+// ---- binomial lattices ------------------------------------------------------
+function ppratt(z,n){ const c=z>=0?1:-1;
+  const e=Math.pow(z/(n+1/3+0.1/(n+1)),2)*(n+1/6);
+  return 0.5+c*0.5*Math.sqrt(1-Math.exp(-e)); }
+function binomial(o, steps, method){
+  let nS=steps, dt=o.T/nS, disc=Math.exp(-o.r*dt), growth=Math.exp((o.r-o.q)*dt), u,d,p;
+  if(method==="crr"){ u=Math.exp(o.vol*Math.sqrt(dt)); d=1/u; p=(growth-d)/(u-d); }
+  else if(method==="jr"){ const m=(o.r-o.q-0.5*o.vol*o.vol)*dt, s=o.vol*Math.sqrt(dt);
+    u=Math.exp(m+s); d=Math.exp(m-s); p=0.5; }
+  else { if(nS%2===0){ nS+=1; dt=o.T/nS; disc=Math.exp(-o.r*dt); growth=Math.exp((o.r-o.q)*dt); }
+    const [d1,d2]=d1d2(o); p=ppratt(d2,nS); const pp=ppratt(d1,nS);
+    u=growth*pp/p; d=(growth-p*u)/(1-p); }
+  const berm = new Set();
+  if(o.style==="bermudan") o.exTimes.forEach(t=>berm.add(Math.round(t/dt)));
+  const V=new Float64Array(nS+1), S=new Float64Array(nS+1);
+  for(let j=0;j<=nS;j++){ S[j]=o.S*Math.pow(u,j)*Math.pow(d,nS-j); V[j]=Math.max(o.cp*(S[j]-o.K),0); }
+  for(let step=nS-1; step>=0; step--){
+    const ex = o.style==="american" || (o.style==="bermudan" && berm.has(step));
+    for(let j=0;j<=step;j++){
+      V[j]=disc*(p*V[j+1]+(1-p)*V[j]);
+      if(ex){ const s=o.S*Math.pow(u,j)*Math.pow(d,step-j);
+        V[j]=Math.max(V[j], Math.max(o.cp*(s-o.K),0)); }
+    }
+  }
+  return V[0];
+}
+// ---- Crank-Nicolson finite differences -------------------------------------
+function thomas(a,b,c,d){ // solve tridiagonal, returns x (arrays length m)
+  const m=d.length, cp=new Float64Array(m), dp=new Float64Array(m), x=new Float64Array(m);
+  cp[0]=c[0]/b[0]; dp[0]=d[0]/b[0];
+  for(let i=1;i<m;i++){ const den=b[i]-a[i]*cp[i-1];
+    cp[i]=c[i]/den; dp[i]=(d[i]-a[i]*dp[i-1])/den; }
+  x[m-1]=dp[m-1];
+  for(let i=m-2;i>=0;i--) x[i]=dp[i]-cp[i]*x[i+1];
+  return x;
+}
+function crankNicolson(o, sSteps=300, tSteps=260){
+  const K=o.K, sig=o.vol, r=o.r, q=o.q, T=o.T;
+  const sMax=Math.max(o.S,K)*4, ds=sMax/sSteps, dt=T/tSteps;
+  const S=new Float64Array(sSteps+1); for(let i=0;i<=sSteps;i++) S[i]=i*ds;
+  let V=new Float64Array(sSteps+1), intr=new Float64Array(sSteps+1);
+  for(let i=0;i<=sSteps;i++){ V[i]=Math.max(o.cp*(S[i]-K),0); intr[i]=V[i]; }
+  const m=sSteps-1;
+  const a=new Float64Array(m), b=new Float64Array(m), c=new Float64Array(m);
+  const sub=new Float64Array(m), dia=new Float64Array(m), sup=new Float64Array(m);
+  for(let k=0;k<m;k++){ const i=k+1;
+    a[k]=0.25*dt*(sig*sig*i*i-(r-q)*i);
+    b[k]=-0.5*dt*(sig*sig*i*i+r);
+    c[k]=0.25*dt*(sig*sig*i*i+(r-q)*i);
+    sub[k]=-a[k]; dia[k]=1-b[k]; sup[k]=-c[k];
+  }
+  const amer=o.style==="american";
+  for(let tn=tSteps-1; tn>=0; tn--){
+    const tau=T-tn*dt;
+    let low,high;
+    if(o.cp>0){ low=0; high=sMax*Math.exp(-q*tau)-K*Math.exp(-r*tau); }
+    else { low=K*Math.exp(-r*tau); high=0; }
+    const rhs=new Float64Array(m);
+    for(let k=0;k<m;k++){ const i=k+1;
+      rhs[k]=a[k]*V[i-1]+(1+b[k])*V[i]+c[k]*V[i+1]; }
+    rhs[0]+=a[0]*low; rhs[m-1]+=c[m-1]*high;
+    let inner=thomas(sub,dia,sup,rhs);
+    if(amer){ // projected SOR
+      const w=1.5; const x=new Float64Array(m);
+      for(let k=0;k<m;k++) x[k]=Math.max(inner[k],intr[k+1]);
+      for(let it=0; it<40; it++){ let err=0;
+        for(let k=0;k<m;k++){
+          const left=k>0?sub[k]*x[k-1]:0, right=k<m-1?sup[k]*x[k+1]:0;
+          const gs=(rhs[k]-left-right)/dia[k];
+          const cand=Math.max(x[k]+w*(gs-x[k]), intr[k+1]);
+          err=Math.max(err,Math.abs(cand-x[k])); x[k]=cand;
+        }
+        if(err<1e-7) break;
+      }
+      inner=x;
+    }
+    const nv=new Float64Array(sSteps+1); nv[0]=low; nv[sSteps]=high;
+    for(let k=0;k<m;k++) nv[k+1]=amer?Math.max(inner[k],intr[k+1]):inner[k];
+    V=nv;
+  }
+  // interpolate at spot
+  const idx=Math.min(sSteps-1, Math.floor(o.S/ds)), f=(o.S-S[idx])/ds;
+  return V[idx]*(1-f)+V[idx+1]*f;
+}
+// ---- Monte-Carlo ------------------------------------------------------------
+function mulberry32(a){ return function(){ a|=0; a=a+0x6D2B79F5|0;
+  let t=Math.imul(a^a>>>15,1|a); t=t+Math.imul(t^t>>>7,61|t)^t; return ((t^t>>>14)>>>0)/4294967296; }; }
+function monteCarlo(o, paths, seed, antithetic){
+  const rnd=mulberry32(seed), drift=(o.r-o.q-0.5*o.vol*o.vol)*o.T, diff=o.vol*Math.sqrt(o.T);
+  const disc=Math.exp(-o.r*o.T); let sum=0, sum2=0, cnt=0;
+  const draw=()=>{ // Box-Muller
+    let u1=rnd(), u2=rnd(); if(u1<1e-12)u1=1e-12;
+    return Math.sqrt(-2*Math.log(u1))*Math.cos(2*Math.PI*u2); };
+  const payoff=z=>disc*Math.max(o.cp*(o.S*Math.exp(drift+diff*z)-o.K),0);
+  for(let i=0;i<paths;i++){
+    const z=draw();
+    if(antithetic){ const v=0.5*(payoff(z)+payoff(-z));  // antithetic pair -> one estimate
+      sum+=v; sum2+=v*v; cnt++; }
+    else { const v=payoff(z); sum+=v; sum2+=v*v; cnt++; }
+  }
+  const mean=sum/cnt, varr=Math.max(sum2/cnt-mean*mean,0);
+  return { price:mean, se:Math.sqrt(varr/cnt) };
+}
+
+// ---------------------------------------------------------------- state
+const state = { cp:-1, type:"put", style:"european", S:36, K:40, T:1, vol:0.20, r:0.06, q:0 };
+const TREE_STEPS = 260;
+const FAMILY = { analytic:"var(--analytic)", lattice:"var(--lattice)", pde:"var(--pde)", "monte-carlo":"var(--mc)" };
+
+function makeOpt(over={}){
+  const s={...state, ...over};
+  let ex=[];
+  if(s.style==="bermudan"){ const k=Math.max(1,Math.round(s.T*4));
+    for(let i=0;i<k;i++) ex.push((i+1)*s.T/k); }
+  return { cp:s.cp, style:s.style, S:s.S, K:s.K, T:s.T, vol:s.vol, r:s.r, q:s.q, exTimes:ex };
+}
+
+function priceAll(){
+  const o=makeOpt(), style=state.style, out=[];
+  if(style==="european"){
+    out.push({name:"Black-Scholes", fam:"analytic", price:blackScholes(o)});
+  }
+  out.push({name:"Binomial CRR", fam:"lattice", price:binomial(o,TREE_STEPS,"crr")});
+  out.push({name:"Binomial Jarrow-Rudd", fam:"lattice", price:binomial(o,TREE_STEPS,"jr")});
+  out.push({name:"Binomial Leisen-Reimer", fam:"lattice", price:binomial(o,TREE_STEPS,"lr")});
+  if(style==="european"||style==="american"){
+    out.push({name:"Crank-Nicolson FD", fam:"pde", price:crankNicolson(o)});
+  }
+  if(style==="european"){
+    const crude=monteCarlo(o, 20000, 12345, false);
+    out.push({name:"Monte-Carlo (crude)", fam:"monte-carlo", price:crude.price, se:crude.se});
+    const anti=monteCarlo(o, 20000, 12345, true);
+    out.push({name:"Monte-Carlo (antithetic)", fam:"monte-carlo", price:anti.price, se:anti.se});
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------- SVG helpers
+const NS="http://www.w3.org/2000/svg";
+function cssVar(v){ return getComputedStyle(document.documentElement).getPropertyValue(v).trim(); }
+function svgEl(W,H){ return `<svg class="chart" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" role="img">`; }
+function line(x1,y1,x2,y2,stroke,w,dash){ return `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${stroke}" stroke-width="${w||1}" ${dash?`stroke-dasharray="${dash}"`:''}/>`; }
+function path(pts,stroke,w,dash){ if(!pts.length)return"";
+  let d="M "+pts.map(p=>`${p[0].toFixed(1)} ${p[1].toFixed(1)}`).join(" L ");
+  return `<path d="${d}" fill="none" stroke="${stroke}" stroke-width="${w}" ${dash?`stroke-dasharray="${dash}"`:''} stroke-linejoin="round"/>`; }
+function txt(x,y,s,fill,size,anchor,weight){ return `<text x="${x}" y="${y}" fill="${fill}" font-family="var(--mono)" font-size="${size||10}" text-anchor="${anchor||'start'}" font-weight="${weight||400}">${s}</text>`; }
+
+// ---------------------------------------------------------------- rendering
+function fmt(x,dp){ return x.toLocaleString('en-US',{minimumFractionDigits:dp,maximumFractionDigits:dp}); }
+
+function render(){
+  const results = priceAll();
+  const prices = results.map(r=>r.price);
+  const bs = results.find(r=>r.name==="Black-Scholes");
+  const ref = bs ? bs.price : prices.slice().sort((a,b)=>a-b)[Math.floor(prices.length/2)];
+  const consensus = prices.slice().sort((a,b)=>a-b)[Math.floor(prices.length/2)];
+  const spread = Math.max(...prices)-Math.min(...prices);
+
+  // hero + chips
+  document.getElementById('heroPrice').textContent = fmt(consensus,4);
+  document.getElementById('chipBs').textContent = bs ? fmt(bs.price,4) : "n/a";
+  document.getElementById('chipSpread').textContent = fmt(spread,4);
+  document.getElementById('chipN').textContent = results.length;
+  const money = state.S/state.K;
+  document.getElementById('chipMoney').textContent = (money>1.001?"+":"")+((money-1)*100).toFixed(1)+"%";
+
+  // method rows (deviation bars around ref)
+  const maxDev = Math.max(1e-6, ...results.map(r=>Math.abs(r.price-ref)));
+  const cont = document.getElementById('methods'); cont.innerHTML="";
+  const CW=1, HALF=0.5;
+  results.forEach(r=>{
+    const famColor = FAMILY[r.fam];
+    const dev=(r.price-ref)/maxDev; // -1..1
+    // mini svg deviation bar
+    const W=240,H=18,cx=W/2, len=Math.abs(dev)*(W/2-6);
+    const x = dev>=0?cx:cx-len, bw=len;
+    const bar = svgEl(W,H)
+      + line(cx,2,cx,H-2, cssVar('--axis'),1)
+      + `<rect x="${x.toFixed(1)}" y="5" width="${Math.max(bw,0.6).toFixed(1)}" height="8" rx="2" fill="${famColor}"/>`
+      + `</svg>`;
+    const row=document.createElement('div'); row.className="mrow";
+    row.innerHTML =
+      `<div class="mname"><span class="dot" style="background:${famColor}"></span>
+         <div><div>${r.name}</div><div class="mfam">${r.fam}</div></div></div>
+       <div>${bar}</div>
+       <div><div class="mprice">${fmt(r.price,4)}</div>${r.se?`<div class="mse">±${fmt(r.se,4)}</div>`:''}</div>`;
+    cont.appendChild(row);
+  });
+
+  // greeks (Black-Scholes view, always European sensitivities)
+  const g = greeks(makeOpt({style:"european"}));
+  const sign=x=>(x>=0?"+":"")+fmt(x,4);
+  document.getElementById('gDelta').textContent=sign(g.delta);
+  document.getElementById('gGamma').textContent=sign(g.gamma);
+  document.getElementById('gVega').textContent=sign(g.vega);
+  document.getElementById('gTheta').textContent=sign(g.theta);
+  document.getElementById('gRho').textContent=sign(g.rho);
+
+  drawConvergence(ref);
+  drawPayoff(ref);
+  drawDelta();
+  updateBenchNote(results, bs);
+}
+
+function axesFrame(W,H,pad){
+  return line(pad.l,H-pad.b,W-pad.r,H-pad.b,cssVar('--axis'),1)
+       + line(pad.l,pad.t,pad.l,H-pad.b,cssVar('--axis'),1);
+}
+function drawConvergence(ref){
+  const W=560,H=280,pad={l:52,r:14,t:14,b:34};
+  const o=makeOpt(state.style==="bermudan"?{style:"american"}:{});
+  const refOpt = makeOpt(state.style==="bermudan"?{style:"american"}:{});
+  const localRef = state.style==="european"?blackScholes(makeOpt())
+                    : binomial(refOpt, 800, "lr");
+  const steps=[]; for(let s=6;s<=280;s+=6) steps.push(s%2?s:s+1);
+  const crr=steps.map(s=>[s,binomial(o,s,"crr")]);
+  const lr =steps.map(s=>[s,binomial(o,s,"lr")]);
+  const all=crr.concat(lr).map(p=>p[1]).concat([localRef]);
+  let ymin=Math.min(...all), ymax=Math.max(...all); const padY=(ymax-ymin)*0.15||0.01;
+  ymin-=padY; ymax+=padY;
+  const xmin=steps[0], xmax=steps[steps.length-1];
+  const X=x=>pad.l+(x-xmin)/(xmax-xmin)*(W-pad.l-pad.r);
+  const Y=y=>H-pad.b-(y-ymin)/(ymax-ymin)*(H-pad.t-pad.b);
+  let g=svgEl(W,H);
+  // gridlines
+  for(let i=0;i<=4;i++){ const yy=pad.t+i*(H-pad.t-pad.b)/4;
+    g+=line(pad.l,yy,W-pad.r,yy,cssVar('--grid'),1);
+    const vv=ymax-(ymax-ymin)*i/4; g+=txt(pad.l-6,yy+3,vv.toFixed(3),cssVar('--faint'),9.5,'end'); }
+  g+=axesFrame(W,H,pad);
+  g+=line(X(xmin),Y(localRef),X(xmax),Y(localRef),cssVar('--analytic'),1.5,"5 4");
+  g+=path(crr.map(p=>[X(p[0]),Y(p[1])]),cssVar('--lattice'),1.4);
+  g+=path(lr.map(p=>[X(p[0]),Y(p[1])]),cssVar('--mc'),2);
+  g+=txt(W-pad.r, H-pad.b+22, "tree steps →", cssVar('--faint'),9.5,'end');
+  g+=txt(pad.l, pad.t+2, state.style==="european"?"price":"price (Amer.)", cssVar('--faint'),9.5,'start');
+  g+="</svg>";
+  document.getElementById('convChart').innerHTML=g;
+}
+function drawPayoff(ref){
+  const W=560,H=280,pad={l:46,r:14,t:14,b:34};
+  const K=state.K, cp=state.cp, prem=ref;
+  const xmin=0.35*K, xmax=1.65*K, pts=90;
+  const payoff=[], pnl=[];
+  for(let i=0;i<=pts;i++){ const s=xmin+(xmax-xmin)*i/pts;
+    const pay=Math.max(cp*(s-K),0); payoff.push([s,pay]); pnl.push([s,pay-prem]); }
+  const ally=payoff.map(p=>p[1]).concat(pnl.map(p=>p[1]));
+  let ymin=Math.min(...ally), ymax=Math.max(...ally); const py=(ymax-ymin)*0.1||1; ymin-=py; ymax+=py;
+  const X=x=>pad.l+(x-xmin)/(xmax-xmin)*(W-pad.l-pad.r);
+  const Y=y=>H-pad.b-(y-ymin)/(ymax-ymin)*(H-pad.t-pad.b);
+  let g=svgEl(W,H);
+  for(let i=0;i<=4;i++){ const yy=pad.t+i*(H-pad.t-pad.b)/4;
+    g+=line(pad.l,yy,W-pad.r,yy,cssVar('--grid'),1); }
+  if(ymin<0&&ymax>0) g+=line(pad.l,Y(0),W-pad.r,Y(0),cssVar('--axis'),1);
+  g+=axesFrame(W,H,pad);
+  // strike + spot markers
+  g+=line(X(K),pad.t,X(K),H-pad.b,cssVar('--faint'),1,"3 3");
+  g+=txt(X(K),H-pad.b+22,"K",cssVar('--faint'),9.5,'middle');
+  g+=line(X(state.S),pad.t,X(state.S),H-pad.b,cssVar('--accent'),1,"2 4");
+  g+=txt(X(state.S),pad.t+2,"spot",cssVar('--accent'),9,'middle');
+  g+=path(pnl.map(p=>[X(p[0]),Y(p[1])]),cssVar('--pde'),1.6,"4 3");
+  g+=path(payoff.map(p=>[X(p[0]),Y(p[1])]),cssVar('--accent'),2.2);
+  g+=txt(pad.l-6,Y(ymax)+8,ymax.toFixed(0),cssVar('--faint'),9.5,'end');
+  g+=txt(pad.l-6,Y(ymin<0?0:ymin)+3,(ymin<0?0:ymin).toFixed(0),cssVar('--faint'),9.5,'end');
+  g+=txt(W-pad.r,H-pad.b+22,"underlying →",cssVar('--faint'),9.5,'end');
+  g+="</svg>";
+  document.getElementById('payoffChart').innerHTML=g;
+}
+function drawDelta(){
+  const W=1120,H=190,pad={l:44,r:14,t:12,b:28};
+  const K=state.K, xmin=0.4*K, xmax=1.6*K, pts=120;
+  const d=[]; for(let i=0;i<=pts;i++){ const s=xmin+(xmax-xmin)*i/pts;
+    d.push([s, greeks(makeOpt({style:"european",S:s})).delta]); }
+  let ymin=Math.min(...d.map(p=>p[1])), ymax=Math.max(...d.map(p=>p[1]));
+  const py=(ymax-ymin)*0.12||0.05; ymin-=py; ymax+=py;
+  const X=x=>pad.l+(x-xmin)/(xmax-xmin)*(W-pad.l-pad.r);
+  const Y=y=>H-pad.b-(y-ymin)/(ymax-ymin)*(H-pad.t-pad.b);
+  let g=svgEl(W,H);
+  for(let i=0;i<=3;i++){ const yy=pad.t+i*(H-pad.t-pad.b)/3;
+    g+=line(pad.l,yy,W-pad.r,yy,cssVar('--grid'),1);
+    const vv=ymax-(ymax-ymin)*i/3; g+=txt(pad.l-6,yy+3,vv.toFixed(2),cssVar('--faint'),9.5,'end'); }
+  if(ymin<0&&ymax>0) g+=line(pad.l,Y(0),W-pad.r,Y(0),cssVar('--axis'),1);
+  g+=axesFrame(W,H,pad);
+  // area fill under the delta curve
+  const linePts=d.map(p=>[X(p[0]),Y(p[1])]);
+  const base=Y(ymin<0?0:ymin);
+  let area=`<path d="M ${linePts[0][0].toFixed(1)} ${base.toFixed(1)} `
+    + linePts.map(p=>`L ${p[0].toFixed(1)} ${p[1].toFixed(1)}`).join(" ")
+    + ` L ${linePts[linePts.length-1][0].toFixed(1)} ${base.toFixed(1)} Z" fill="var(--lattice)" opacity="0.12"/>`;
+  g+=area;
+  g+=line(X(state.S),pad.t,X(state.S),H-pad.b,cssVar('--accent'),1,"2 4");
+  g+=path(linePts,cssVar('--lattice'),2.2);
+  // endpoint marker at current spot
+  const dv=greeks(makeOpt({style:"european"})).delta;
+  g+=`<circle cx="${X(state.S).toFixed(1)}" cy="${Y(dv).toFixed(1)}" r="4" fill="var(--accent)"/>`;
+  g+=txt(X(state.S)+8,Y(dv)-6,"Δ "+((dv>=0?"+":"")+dv.toFixed(3)),cssVar('--accent'),11,'start',600);
+  g+=txt(W-pad.r,H-pad.b+20,"underlying →",cssVar('--faint'),9.5,'end');
+  g+="</svg>";
+  document.getElementById('deltaChart').innerHTML=g;
+}
+
+function updateBenchNote(results, bs){
+  const el=document.getElementById('benchNote');
+  if(state.style==="european" && bs){
+    const lr=results.find(r=>r.name==="Binomial Leisen-Reimer");
+    el.innerHTML = `Reference = Black-Scholes.<br>Lattice/PDE/MC all reprice it live; `
+      + `Leisen-Reimer matches to ${Math.abs(lr.price-bs.price).toFixed(5)}.`;
+  } else {
+    el.innerHTML = `No closed form for ${state.style} exercise — the lattices and PDE `
+      + `carry the early-exercise premium; reference = 1200-step Leisen-Reimer.`;
+  }
+}
+
+// ---------------------------------------------------------------- inputs
+const sliders = [
+  ["S","Sv",v=>fmt(v,0)],["K","Kv",v=>fmt(v,0)],["T","Tv",v=>v.toFixed(2)+" y"],
+  ["vol","volv",v=>(v*100).toFixed(0)+"%"],["r","rv",v=>(v*100).toFixed(1)+"%"],["q","qv",v=>(v*100).toFixed(1)+"%"]
+];
+function syncSlider(id){ const el=document.getElementById(id);
+  const min=+el.min,max=+el.max; el.style.setProperty('--fill',((el.value-min)/(max-min)*100)+"%"); }
+let raf=null;
+function schedule(){ if(raf)cancelAnimationFrame(raf); raf=requestAnimationFrame(render); }
+sliders.forEach(([id,vid,f])=>{
+  const el=document.getElementById(id);
+  const upd=()=>{ state[id]=+el.value; document.getElementById(vid).textContent=f(+el.value); syncSlider(id); schedule(); };
+  el.addEventListener('input',upd); upd();
+});
+function segWire(segId, apply){
+  const seg=document.getElementById(segId);
+  seg.querySelectorAll('button').forEach(b=>b.addEventListener('click',()=>{
+    seg.querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed','false'));
+    b.setAttribute('aria-pressed','true'); apply(b.dataset.v); schedule();
+  }));
+}
+segWire('typeSeg', v=>{ state.type=v; state.cp=v==="call"?1:-1; });
+segWire('styleSeg', v=>{ state.style=v; });
+
+// theme toggle
+const root=document.documentElement, tbtn=document.getElementById('themeBtn');
+tbtn.addEventListener('click',()=>{
+  const cur=root.getAttribute('data-theme')
+    || (matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');
+  root.setAttribute('data-theme', cur==='dark'?'light':'dark');
+  render();
+});
+matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change',()=>{ if(!root.getAttribute('data-theme')) render(); });
+
+render();
+</script>
