@@ -1,72 +1,65 @@
-# Hosting the dashboard anywhere
+# Hosting the dashboard
 
-`index.html` is a **single self-contained static file** — no server, no build step,
-no external libraries, fonts, or network calls (verified: zero `http(s)://`
-references). Every pricing model runs in the browser. That means you can host it
-on any static-file platform. Pick one:
-
----
-
-## Option 1 — Netlify Drop (fastest, no account or git needed)
-
-1. Go to <https://app.netlify.com/drop>
-2. Drag the **`web/` folder** (the one containing `index.html`) onto the page.
-3. You instantly get a public URL like `https://your-name-123.netlify.app`.
-4. (Optional) Create a free account to rename it to `equity-option-pricer.netlify.app`
-   and keep it permanent, or attach a custom domain.
-
-Best when you want a link in minutes with no setup.
+[`index.html`](index.html) is a **single self-contained static file** — no server,
+no build step, no external libraries, fonts, or network calls (the only `http`
+string in it is the SVG XML namespace, not a request). Every pricing model runs
+in the browser, so any static host works. This project ships wired for **GitHub
+Pages**; other hosts are one-liners at the bottom.
 
 ---
 
-## Option 2 — GitHub Pages (best for a portfolio; free, professional URL)
+## GitHub Pages — recommended (automatic deploy)
 
-GitHub Pages serves from a branch's **root** or **`/docs`** folder. Easiest path —
-give the pricer its own repo:
+This repo includes [`.github/workflows/pages.yml`](../.github/workflows/pages.yml).
+It re-checks the pricing core against the QuantLib benchmarks (`node web/_selftest.mjs`)
+and then publishes the `web/` folder — so a broken model never reaches the live
+site, and every push updates it.
+
+**One-time setup:**
+
+1. Push the repo to GitHub (if you haven't yet):
+   ```bash
+   git add .
+   git commit -m "Equity option pricing engine"
+   # create an empty repo on github.com first, then:
+   git remote add origin https://github.com/<you>/equity-option-pricer.git
+   git branch -M main
+   git push -u origin main
+   ```
+2. On GitHub: **Settings → Pages → Build and deployment → Source: _GitHub Actions_.**
+3. That's it. The workflow runs on the next push (or trigger it now from the
+   **Actions** tab → *Deploy dashboard to GitHub Pages* → **Run workflow**).
+
+Your site goes live at **`https://<you>.github.io/equity-option-pricer/`** and
+redeploys automatically whenever you change anything under `web/`. Put that URL
+on your résumé — it reads as your own project, on your own GitHub.
+
+---
+
+## GitHub Pages — no-Actions alternative (serve a folder)
+
+Prefer zero workflow files? GitHub Pages can serve straight from a branch folder.
+Copy the page into `/docs` and point Pages at it:
 
 ```bash
-cd option-pricing-engine
-git init
-git add .
-git commit -m "Equity option pricing engine"
-# create an empty repo on github.com first, then:
-git remote add origin https://github.com/<you>/equity-option-pricer.git
-git branch -M main
-git push -u origin main
+mkdir -p docs && cp web/index.html docs/index.html
+git add docs && git commit -m "Add Pages site" && git push
 ```
 
-Then either:
-
-- **Serve `/docs`:** copy the page there so Pages can find it —
-  ```bash
-  mkdir -p docs && cp web/index.html docs/index.html
-  git add docs && git commit -m "Add Pages site" && git push
-  ```
-  On GitHub: **Settings → Pages → Source: `main` branch, `/docs` folder → Save.**
-
-- Your site goes live at `https://<you>.github.io/equity-option-pricer/`.
-
-Put *that* URL on your résumé — it reads as your own project, on your own GitHub.
+On GitHub: **Settings → Pages → Source: _Deploy from a branch_ → `main` / `/docs` → Save.**
+Same public URL as above. Re-copy `web/index.html → docs/index.html` whenever you
+update the dashboard (the Actions method above does this for you).
 
 ---
 
-## Option 3 — Vercel / Cloudflare Pages (git-connected, custom domains)
+## Other static hosts (all free)
 
-1. Push the repo (as above).
-2. On <https://vercel.com> or <https://pages.cloudflare.com>, "Import" the repo.
-3. Framework preset: **None / Other**. Build command: *(leave empty)*.
-   Output directory: **`web`** (Vercel) or set the root to `web`.
-4. Deploy → you get a `*.vercel.app` / `*.pages.dev` URL, free custom domain support.
-
----
-
-## Option 4 — Surge.sh (one command)
-
-```bash
-npm install --global surge
-cd web
-surge            # follow the prompt; pick a domain like equity-pricer.surge.sh
-```
+| Host | How | Best for |
+|---|---|---|
+| **Netlify Drop** | Drag the `web/` folder onto <https://app.netlify.com/drop> | A link in 2 minutes, no git |
+| **Vercel** | Import the repo at <https://vercel.com>; preset **Other**, no build command, output dir `web` | Custom domain + auto-deploy |
+| **Cloudflare Pages** | Import at <https://pages.cloudflare.com>; build command empty, root `web` | Custom domain + auto-deploy |
+| **Surge** | `npm i -g surge && cd web && surge` | One command from the terminal |
 
 ---
 
@@ -78,17 +71,4 @@ python -m http.server 8080
 # open http://localhost:8080  (index.html is served by default)
 ```
 
-Or just double-click `index.html` — it also runs straight from `file://`.
-
----
-
-### Which should you use?
-
-| Goal | Pick |
-|---|---|
-| A link in 2 minutes, no git | **Netlify Drop** |
-| Résumé/portfolio, your own GitHub | **GitHub Pages** |
-| Custom domain + auto-deploy on push | **Vercel / Cloudflare Pages** |
-
-All four are free. The file is identical everywhere — nothing about it is tied to
-Claude or any single host.
+Or just double-click `index.html` — it runs straight from `file://` too.
